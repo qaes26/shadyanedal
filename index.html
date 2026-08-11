@@ -1,0 +1,1077 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="عرض تقديمي تفاعلي ثلاثي الأبعاد عن تخطيط كهربية القلب (ECG) — إعداد شادية نضال الجازي" />
+  <title>تخطيط كهربية القلب — شادية نضال الجازي</title>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Share+Tech+Mono&family=Tajawal:wght@300;400;500;700;800;900&family=Noto+Kufi+Arabic:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --neon-green: #00ff88;
+      --neon-cyan: #00e5ff;
+      --neon-pink: #ff0066;
+      --neon-green-dim: #00ff8833;
+      --neon-cyan-dim: #00e5ff22;
+      --bg-dark: #020a06;
+      --bg-panel: rgba(0, 18, 10, 0.72);
+      --border-glow: rgba(0, 255, 136, 0.35);
+      --text-primary: #e0fff0;
+      --text-secondary: #80c4a0;
+      --font-display: 'Orbitron', monospace;
+      --font-mono: 'Share Tech Mono', monospace;
+      --font-arabic: 'Tajawal', 'Noto Kufi Arabic', sans-serif;
+      --font-arabic-title: 'Noto Kufi Arabic', 'Tajawal', sans-serif;
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text-primary);
+      font-family: var(--font-arabic);
+      direction: rtl;
+    }
+
+    #webgl-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+
+    /* ============================================================
+       تأثيرات بصرية متقدمة
+       ============================================================ */
+    .scanline-overlay {
+      position: fixed; inset: 0; z-index: 2;
+      pointer-events: none;
+      background:
+        repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,255,136,0.01) 2px, rgba(0,255,136,0.01) 4px);
+    }
+
+    .vignette-overlay {
+      position: fixed; inset: 0; z-index: 2;
+      pointer-events: none;
+      background: radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,0.7) 100%);
+    }
+
+    /* حلقات نبض متحركة في الخلفية */
+    .pulse-ring {
+      position: fixed;
+      z-index: 2;
+      pointer-events: none;
+      border-radius: 50%;
+      border: 1px solid rgba(0, 255, 136, 0.15);
+      animation: pulse-expand 4s ease-out infinite;
+    }
+    .pulse-ring:nth-child(1) { width: 200px; height: 200px; top: 50%; left: 50%; margin: -100px 0 0 -100px; animation-delay: 0s; }
+    .pulse-ring:nth-child(2) { width: 200px; height: 200px; top: 50%; left: 50%; margin: -100px 0 0 -100px; animation-delay: 1.3s; }
+    .pulse-ring:nth-child(3) { width: 200px; height: 200px; top: 50%; left: 50%; margin: -100px 0 0 -100px; animation-delay: 2.6s; }
+
+    @keyframes pulse-expand {
+      0% { transform: scale(0.3); opacity: 0.6; border-color: rgba(0,255,136,0.3); }
+      100% { transform: scale(4); opacity: 0; border-color: rgba(0,229,255,0.05); }
+    }
+
+    /* ============================================================
+       شريط الحالة العلوي
+       ============================================================ */
+    .status-bar {
+      position: fixed; top: 0; left: 0; right: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 28px;
+      background: linear-gradient(180deg, rgba(0,20,10,0.92) 0%, rgba(0,20,10,0.4) 70%, transparent 100%);
+      border-bottom: 1px solid var(--border-glow);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--neon-green);
+      letter-spacing: 1.5px;
+      direction: ltr;
+    }
+
+    .status-bar .logo {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 13px;
+      text-shadow: 0 0 14px var(--neon-green), 0 0 30px rgba(0,255,136,0.2);
+    }
+
+    .status-bar .vitals { display: flex; gap: 20px; }
+    .status-bar .vital-item span.label { color: var(--text-secondary); margin-right: 5px; }
+    .status-bar .vital-item span.value { color: var(--neon-cyan); text-shadow: 0 0 8px var(--neon-cyan); }
+
+    .blink-dot {
+      display: inline-block;
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--neon-green);
+      box-shadow: 0 0 8px var(--neon-green), 0 0 20px rgba(0,255,136,0.3);
+      animation: blink-pulse 1s ease-in-out infinite;
+      vertical-align: middle;
+      margin-right: 8px;
+    }
+
+    @keyframes blink-pulse {
+      0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 8px var(--neon-green); }
+      50% { opacity: 0.2; transform: scale(0.6); box-shadow: 0 0 4px var(--neon-green); }
+    }
+
+    /* ============================================================
+       الشرائح — تصميم أنظف وأوضح
+       ============================================================ */
+    .slides-wrapper {
+      position: fixed; inset: 0;
+      z-index: 5;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 60px 40px 90px;
+    }
+
+    .slide {
+      position: absolute;
+      right: 40px;
+      max-width: 580px;
+      padding: 30px 34px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-glow);
+      border-radius: 14px;
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      box-shadow:
+        0 0 50px rgba(0,255,136,0.07),
+        0 0 100px rgba(0,255,136,0.03),
+        inset 0 1px 0 rgba(0,255,136,0.1);
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(30px) scale(0.98);
+      pointer-events: none;
+      direction: rtl;
+      text-align: right;
+    }
+
+    .slide.active {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+
+    /* حد متحرك متوهج */
+    .slide::after {
+      content: '';
+      position: absolute;
+      inset: -1px;
+      border-radius: 15px;
+      background: linear-gradient(135deg, var(--neon-green), transparent 40%, transparent 60%, var(--neon-cyan));
+      z-index: -1;
+      opacity: 0.15;
+      animation: border-glow-rotate 6s linear infinite;
+    }
+
+    @keyframes border-glow-rotate {
+      0% { filter: hue-rotate(0deg); }
+      100% { filter: hue-rotate(360deg); }
+    }
+
+    .slide .slide-tag {
+      display: inline-block;
+      padding: 4px 14px;
+      background: rgba(0,255,136,0.08);
+      border: 1px solid rgba(0,255,136,0.2);
+      border-radius: 20px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--neon-cyan);
+      letter-spacing: 2px;
+      margin-bottom: 14px;
+      text-shadow: 0 0 6px var(--neon-cyan-dim);
+      direction: ltr;
+    }
+
+    .slide h1 {
+      font-family: var(--font-arabic-title);
+      font-size: 32px;
+      font-weight: 900;
+      color: var(--neon-green);
+      text-shadow: 0 0 20px rgba(0,255,136,0.4), 0 0 60px rgba(0,255,136,0.1);
+      margin-bottom: 8px;
+      line-height: 1.5;
+    }
+
+    .slide h2 {
+      font-family: var(--font-arabic-title);
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--neon-green);
+      text-shadow: 0 0 14px rgba(0,255,136,0.35);
+      margin-bottom: 16px;
+      line-height: 1.5;
+      position: relative;
+      padding-bottom: 12px;
+    }
+
+    .slide h2::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      right: 0;
+      width: 60px;
+      height: 2px;
+      background: linear-gradient(90deg, var(--neon-green), transparent);
+      border-radius: 2px;
+      box-shadow: 0 0 10px var(--neon-green);
+    }
+
+    .slide .subtitle {
+      font-family: var(--font-arabic);
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--neon-cyan);
+      margin-bottom: 14px;
+      text-shadow: 0 0 8px var(--neon-cyan-dim);
+    }
+
+    .slide p {
+      font-family: var(--font-arabic);
+      font-size: 14.5px;
+      line-height: 2;
+      color: var(--text-primary);
+      margin-bottom: 12px;
+      font-weight: 400;
+    }
+
+    .slide ul {
+      list-style: none;
+      padding: 0;
+      margin-bottom: 10px;
+    }
+
+    .slide ul li {
+      position: relative;
+      padding-right: 28px;
+      margin-bottom: 10px;
+      font-family: var(--font-arabic);
+      font-size: 13.5px;
+      line-height: 1.85;
+      color: var(--text-primary);
+      font-weight: 400;
+    }
+
+    .slide ul li::before {
+      content: '';
+      position: absolute;
+      right: 4px;
+      top: 10px;
+      width: 8px;
+      height: 8px;
+      background: var(--neon-green);
+      border-radius: 50%;
+      box-shadow: 0 0 8px var(--neon-green), 0 0 16px rgba(0,255,136,0.3);
+    }
+
+    .slide ul li strong {
+      color: var(--neon-cyan);
+      font-weight: 700;
+    }
+
+    /* شارة المؤلف */
+    .author-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 10px;
+      padding: 10px 22px;
+      border: 1px solid var(--neon-cyan);
+      border-radius: 10px;
+      font-family: var(--font-arabic-title);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--neon-cyan);
+      text-shadow: 0 0 12px var(--neon-cyan);
+      box-shadow: 0 0 25px rgba(0,229,255,0.1), inset 0 0 30px rgba(0,229,255,0.03);
+      animation: author-glow 3s ease-in-out infinite alternate;
+    }
+
+    @keyframes author-glow {
+      0% { box-shadow: 0 0 20px rgba(0,229,255,0.08), inset 0 0 20px rgba(0,229,255,0.02); }
+      100% { box-shadow: 0 0 35px rgba(0,229,255,0.15), inset 0 0 40px rgba(0,229,255,0.05); border-color: var(--neon-green); color: var(--neon-green); text-shadow: 0 0 12px var(--neon-green); }
+    }
+
+    .author-badge .badge-icon {
+      width: 20px;
+      height: 20px;
+      border: 2px solid currentColor;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      flex-shrink: 0;
+    }
+
+    /* شبكة البيانات */
+    .slide .data-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 14px 0;
+    }
+
+    .slide .data-cell {
+      padding: 12px 14px;
+      background: rgba(0,255,136,0.03);
+      border: 1px solid rgba(0,255,136,0.12);
+      border-radius: 10px;
+      text-align: center;
+      transition: all 0.3s ease;
+    }
+
+    .slide .data-cell:hover {
+      border-color: var(--neon-green);
+      background: rgba(0,255,136,0.06);
+      box-shadow: 0 0 20px rgba(0,255,136,0.08);
+    }
+
+    .slide .data-cell .dc-label {
+      font-family: var(--font-arabic);
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+
+    .slide .data-cell .dc-value {
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--neon-green);
+      text-shadow: 0 0 10px rgba(0,255,136,0.3);
+      direction: ltr;
+    }
+
+    /* ============================================================
+       أزرار التنقل — أكثر حيوية
+       ============================================================ */
+    .nav-controls {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      pointer-events: auto;
+      direction: ltr;
+    }
+
+    .nav-btn {
+      position: relative;
+      padding: 11px 28px;
+      background: rgba(0,255,136,0.05);
+      border: 1px solid var(--border-glow);
+      border-radius: 10px;
+      color: var(--neon-green);
+      font-family: var(--font-arabic-title);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+      overflow: hidden;
+    }
+
+    .nav-btn::after {
+      content: '';
+      position: absolute;
+      top: 50%; left: 50%;
+      width: 0; height: 0;
+      background: rgba(0,255,136,0.15);
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      transition: width 0.5s, height 0.5s;
+    }
+
+    .nav-btn:hover::after { width: 200px; height: 200px; }
+
+    .nav-btn:hover {
+      background: rgba(0,255,136,0.1);
+      border-color: var(--neon-green);
+      box-shadow: 0 0 30px rgba(0,255,136,0.15), 0 0 60px rgba(0,255,136,0.05);
+      text-shadow: 0 0 12px var(--neon-green);
+      transform: translateY(-2px);
+    }
+
+    .nav-btn:active { transform: translateY(0) scale(0.97); }
+    .nav-btn:disabled { opacity: 0.2; cursor: not-allowed; pointer-events: none; }
+
+    .slide-indicator {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--neon-cyan);
+      text-shadow: 0 0 8px var(--neon-cyan-dim);
+      letter-spacing: 2px;
+      min-width: 55px;
+      text-align: center;
+    }
+
+    /* ============================================================
+       شريط التقدم — متحرك
+       ============================================================ */
+    .progress-track {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      height: 3px;
+      background: rgba(0,255,136,0.06);
+      z-index: 10;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--neon-green), var(--neon-cyan), var(--neon-green));
+      background-size: 200% 100%;
+      animation: shimmer-progress 3s ease-in-out infinite;
+      box-shadow: 0 0 14px var(--neon-green), 0 -2px 10px rgba(0,255,136,0.3);
+      transition: width 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+      width: 16.66%;
+    }
+
+    @keyframes shimmer-progress {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+
+    /* ============================================================
+       عرض معدل ضربات القلب
+       ============================================================ */
+    .hr-display {
+      position: fixed;
+      bottom: 78px;
+      left: 36px;
+      z-index: 10;
+      text-align: left;
+      direction: ltr;
+    }
+
+    .hr-display .hr-value {
+      font-family: var(--font-display);
+      font-size: 48px;
+      font-weight: 900;
+      color: var(--neon-green);
+      text-shadow: 0 0 30px rgba(0,255,136,0.5), 0 0 60px rgba(0,255,136,0.2);
+      line-height: 1;
+      animation: hr-beat 0.85s ease-in-out infinite;
+    }
+
+    .hr-display .hr-unit {
+      font-family: var(--font-arabic);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    /* أيقونة قلب صغيرة متحركة بجانب BPM */
+    .hr-display .mini-heart {
+      display: inline-block;
+      color: var(--neon-pink);
+      font-size: 16px;
+      animation: mini-heart-beat 0.85s ease-in-out infinite;
+      text-shadow: 0 0 10px var(--neon-pink);
+      margin-left: 6px;
+      vertical-align: top;
+    }
+
+    @keyframes hr-beat {
+      0%, 100% { transform: scale(1); }
+      12% { transform: scale(1.1); }
+      24% { transform: scale(1); }
+    }
+
+    @keyframes mini-heart-beat {
+      0%, 100% { transform: scale(1); }
+      12% { transform: scale(1.3); }
+      24% { transform: scale(1); }
+    }
+
+    /* ============================================================
+       متجاوب
+       ============================================================ */
+    @media (max-width: 768px) {
+      .slides-wrapper { padding: 58px 12px 100px; }
+      .slide {
+        max-width: calc(100% - 24px);
+        right: 12px; left: 12px;
+        padding: 22px 18px;
+      }
+      .slide h1 { font-size: 24px; }
+      .slide h2 { font-size: 18px; }
+      .slide p, .slide ul li { font-size: 13px; }
+      .status-bar { padding: 8px 12px; font-size: 9px; }
+      .hr-display .hr-value { font-size: 34px; }
+      .nav-btn { padding: 10px 18px; font-size: 11px; }
+      .slide .data-grid { grid-template-columns: 1fr; }
+      .pulse-ring { display: none; }
+    }
+
+    @media (max-width: 480px) {
+      .status-bar .vitals { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="webgl-canvas"></canvas>
+
+  <div class="scanline-overlay"></div>
+  <div class="vignette-overlay"></div>
+
+  <!-- حلقات نبض متحركة -->
+  <div class="pulse-ring"></div>
+  <div class="pulse-ring"></div>
+  <div class="pulse-ring"></div>
+
+  <!-- شريط الحالة -->
+  <header class="status-bar">
+    <div class="logo"><span class="blink-dot"></span>ECG MONITOR v3.0</div>
+    <div class="vitals">
+      <div class="vital-item"><span class="label">الحالة</span><span class="value">نشط</span></div>
+      <div class="vital-item"><span class="label">LEAD</span><span class="value">II</span></div>
+      <div class="vital-item"><span class="label">GAIN</span><span class="value">10mm/mV</span></div>
+      <div class="vital-item"><span class="label">الوقت</span><span class="value" id="live-clock">00:00:00</span></div>
+    </div>
+  </header>
+
+  <!-- ============================================================
+       شرائح العرض — 6 شرائح
+       ============================================================ -->
+  <div class="slides-wrapper">
+
+    <!-- ١: مقدمة قصيرة تعريفية -->
+    <div class="slide active" id="slide-0">
+      <div class="slide-tag">01 / 06</div>
+      <h1>تخطيط القلب الكهربائي</h1>
+      <p class="subtitle">ECG — Electrocardiography</p>
+      <p>
+        فحص بسيط وسريع يُظهر كيف يعمل قلبك عن طريق
+        قراءة الإشارات الكهربائية التي يُصدرها مع كل نبضة.
+      </p>
+      <div class="author-badge">
+        <span class="badge-icon">♡</span>
+        إعداد: شادية نضال الجازي
+      </div>
+    </div>
+
+    <!-- ٢: ما هو تخطيط القلب -->
+    <div class="slide" id="slide-1">
+      <div class="slide-tag">02 / 06</div>
+      <h2>ما هو تخطيط القلب؟</h2>
+      <p>
+        هو جهاز يرسم خطاً متعرّجاً على ورقة أو شاشة يُمثّل نبضات قلبك.
+        كل مرة ينبض قلبك، يُصدر إشارة كهربائية صغيرة — الجهاز يلتقطها ويرسمها.
+      </p>
+      <ul>
+        <li><strong>بدون ألم</strong> — فقط لاصقات صغيرة تُوضع على الجلد</li>
+        <li><strong>سريع جداً</strong> — الفحص يستغرق أقل من دقيقة</li>
+        <li><strong>آمن</strong> — لا يوجد أي خطر ويمكن تكراره بأي وقت</li>
+        <li><strong>مهم</strong> — يساعد الطبيب على معرفة إذا كان القلب سليم أو لا</li>
+      </ul>
+    </div>
+
+    <!-- ٣: كيف يعمل الجهاز -->
+    <div class="slide" id="slide-2">
+      <div class="slide-tag">03 / 06</div>
+      <h2>كيف يتم الفحص؟</h2>
+      <p>
+        يُلصق الطبيب أو الممرض لاصقات صغيرة (أقطاب) على صدرك ويديك
+        ورجليك. هذه اللاصقات تلتقط الإشارة الكهربائية من قلبك وترسلها للجهاز.
+      </p>
+      <ul>
+        <li><strong>١٠ لاصقات</strong> — توضع على الصدر واليدين والرجلين</li>
+        <li><strong>١٢ صورة</strong> — الجهاز يرى قلبك من ١٢ زاوية مختلفة</li>
+        <li><strong>خط على ورقة</strong> — النتيجة تظهر كخط متعرّج يمثل نبضات قلبك</li>
+      </ul>
+      <div class="data-grid">
+        <div class="data-cell">
+          <div class="dc-label">عدد اللاصقات</div>
+          <div class="dc-value">10</div>
+        </div>
+        <div class="data-cell">
+          <div class="dc-label">عدد الزوايا</div>
+          <div class="dc-value">12</div>
+        </div>
+        <div class="data-cell">
+          <div class="dc-label">مدة الفحص</div>
+          <div class="dc-value">أقل من دقيقة</div>
+        </div>
+        <div class="data-cell">
+          <div class="dc-label">هل يؤلم؟</div>
+          <div class="dc-value">لا ❌</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ٤: شكل نبضة القلب -->
+    <div class="slide" id="slide-3">
+      <div class="slide-tag">04 / 06</div>
+      <h2>شكل النبضة على الجهاز</h2>
+      <p>كل نبضة قلب ترسم شكلاً مميزاً على الشاشة، وله أجزاء معروفة:</p>
+      <ul>
+        <li><strong>الموجة P</strong> — تظهر عندما ينقبض الجزء العلوي من القلب (الأذينان)</li>
+        <li><strong>القمة العالية QRS</strong> — تظهر عندما ينقبض الجزء السفلي والأقوى (البطينان) ويضخ الدم</li>
+        <li><strong>الموجة T</strong> — تظهر عندما يرتاح القلب ويستعد للنبضة التالية</li>
+      </ul>
+      <p>
+        💡 ببساطة: الشكل الطبيعي يعني قلب سليم، وأي تغيّر في الشكل
+        يساعد الطبيب على معرفة المشكلة.
+      </p>
+    </div>
+
+    <!-- ٥: ماذا يكشف -->
+    <div class="slide" id="slide-4">
+      <div class="slide-tag">05 / 06</div>
+      <h2>ماذا يكشف التخطيط؟</h2>
+      <p>يساعد الطبيب على اكتشاف عدة مشاكل في القلب:</p>
+      <ul>
+        <li><strong>عدم انتظام النبض</strong> — إذا كان القلب ينبض بسرعة زائدة أو بطيء أو غير منتظم</li>
+        <li><strong>جلطة القلب</strong> — يظهر تغيّر واضح في الخط يدل على انسداد في شرايين القلب</li>
+        <li><strong>تضخم القلب</strong> — إذا كانت عضلة القلب أكبر من الطبيعي</li>
+        <li><strong>نقص الأملاح</strong> — مثل البوتاسيوم والكالسيوم التي تؤثر على عمل القلب</li>
+        <li><strong>تأثير الأدوية</strong> — بعض الأدوية تُغيّر شكل النبضة على الجهاز</li>
+      </ul>
+    </div>
+
+    <!-- ٦: الخاتمة -->
+    <div class="slide" id="slide-5">
+      <div class="slide-tag">06 / 06</div>
+      <h2>الخلاصة</h2>
+      <p>
+        تخطيط القلب هو فحص بسيط وسريع وآمن، يُعطي الطبيب صورة واضحة
+        عن صحة قلبك. لا يحتاج تحضير مسبق ولا يسبب أي ألم.
+      </p>
+      <ul>
+        <li><strong>فحص أساسي</strong> — يُستخدم في كل مستشفى وعيادة حول العالم</li>
+        <li><strong>نتائج فورية</strong> — الطبيب يقرأ النتيجة مباشرة بعد الفحص</li>
+        <li><strong>تطوّر حديث</strong> — حتى الساعات الذكية أصبحت تقدر تعمل تخطيط بسيط!</li>
+      </ul>
+      <p style="margin-top:14px; font-size:12px; color: var(--neon-cyan); font-family: var(--font-arabic-title); font-weight: 700;">
+        © شادية نضال الجازي — عرض تخطيط القلب التفاعلي
+      </p>
+    </div>
+
+  </div>
+
+  <!-- معدل ضربات القلب -->
+  <div class="hr-display">
+    <div class="hr-value" id="hr-value">72<span class="mini-heart">♥</span></div>
+    <div class="hr-unit">نبضة/دقيقة — معدل ضربات القلب</div>
+  </div>
+
+  <!-- أزرار التنقل -->
+  <nav class="nav-controls">
+    <button class="nav-btn" id="btn-prev" disabled>◂ السابق</button>
+    <div class="slide-indicator" id="slide-indicator">01 / 06</div>
+    <button class="nav-btn" id="btn-next">التالي ▸</button>
+  </nav>
+
+  <div class="progress-track">
+    <div class="progress-fill" id="progress-fill"></div>
+  </div>
+
+  <!-- ============================================================
+       جافاسكربت — المشهد ثلاثي الأبعاد والتحريك
+       ============================================================ -->
+  <script>
+  (function () {
+    'use strict';
+
+    const TOTAL_SLIDES = 6;
+    let currentSlide = 0;
+    let isTransitioning = false;
+
+    const canvas         = document.getElementById('webgl-canvas');
+    const btnPrev        = document.getElementById('btn-prev');
+    const btnNext        = document.getElementById('btn-next');
+    const slideIndicator = document.getElementById('slide-indicator');
+    const progressFill   = document.getElementById('progress-fill');
+    const liveClock      = document.getElementById('live-clock');
+    const hrValue        = document.getElementById('hr-value');
+
+    /* ساعة حية */
+    function updateClock() {
+      const n = new Date();
+      liveClock.textContent =
+        String(n.getHours()).padStart(2,'0') + ':' +
+        String(n.getMinutes()).padStart(2,'0') + ':' +
+        String(n.getSeconds()).padStart(2,'0');
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    /* تغيّر معدل ضربات القلب */
+    setInterval(() => {
+      hrValue.innerHTML = (70 + Math.floor(Math.random() * 8)) + '<span class="mini-heart">♥</span>';
+    }, 2200);
+
+    /* ==========================================================
+       إعداد Three.js
+       ========================================================== */
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setClearColor(0x020a06, 1);
+
+    const scene  = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 1, 8);
+    camera.lookAt(0, 0, 0);
+
+    /* إعدادات الكاميرا لكل شريحة */
+    const cameraPresets = [
+      { x: 0,    y: 1,    z: 8,   lx: 0, ly: 0,    lz: 0 },
+      { x: -3,   y: 1.5,  z: 7,   lx: 0, ly: 0,    lz: 0 },
+      { x: 3.5,  y: 2,    z: 6.5, lx: 0, ly: 0,    lz: 0 },
+      { x: -1,   y: 0.3,  z: 5,   lx: 0, ly: 0.2,  lz: 0 },
+      { x: 2,    y: 3,    z: 8.5, lx: 0, ly: -0.5, lz: 0 },
+      { x: 0,    y: 1.2,  z: 7,   lx: 0, ly: 0,    lz: 0 },
+    ];
+
+    /* إضاءة */
+    scene.add(new THREE.AmbientLight(0x003322, 0.5));
+
+    const pointLight = new THREE.PointLight(0x00ff88, 1.5, 50);
+    pointLight.position.set(0, 5, 5);
+    scene.add(pointLight);
+
+    const pointLight2 = new THREE.PointLight(0x00e5ff, 0.8, 40);
+    pointLight2.position.set(-5, -2, 3);
+    scene.add(pointLight2);
+
+    /* ضوء وردي خفيف لحيوية أكثر */
+    const pointLight3 = new THREE.PointLight(0xff0066, 0.3, 30);
+    pointLight3.position.set(3, 3, -5);
+    scene.add(pointLight3);
+
+    /* ==========================================================
+       شبكة الخلفية
+       ========================================================== */
+    function createBackgroundGrid() {
+      const g = new THREE.Group();
+      const sz = 40;
+
+      const majV = [];
+      for (let i = -sz; i <= sz; i += 2) {
+        majV.push(-sz, 0, i, sz, 0, i);
+        majV.push(i, 0, -sz, i, 0, sz);
+      }
+      const majG = new THREE.BufferGeometry();
+      majG.setAttribute('position', new THREE.Float32BufferAttribute(majV, 3));
+      g.add(new THREE.LineSegments(majG, new THREE.LineBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.06 })));
+
+      const minV = [];
+      for (let i = -sz; i <= sz; i += 0.5) {
+        minV.push(-sz, 0, i, sz, 0, i);
+        minV.push(i, 0, -sz, i, 0, sz);
+      }
+      const minG = new THREE.BufferGeometry();
+      minG.setAttribute('position', new THREE.Float32BufferAttribute(minV, 3));
+      g.add(new THREE.LineSegments(minG, new THREE.LineBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.02 })));
+
+      g.position.y = -3;
+      scene.add(g);
+    }
+    createBackgroundGrid();
+
+    /* ==========================================================
+       جسيمات عائمة — أكثر حيوية
+       ========================================================== */
+    let particles, particlePositions;
+    function createParticles() {
+      const count = 800;
+      const geo = new THREE.BufferGeometry();
+      particlePositions = new Float32Array(count * 3);
+      const colors = new Float32Array(count * 3);
+      const cg = new THREE.Color(0x00ff88);
+      const cc = new THREE.Color(0x00e5ff);
+
+      for (let i = 0; i < count; i++) {
+        particlePositions[i*3]   = (Math.random()-0.5) * 40;
+        particlePositions[i*3+1] = (Math.random()-0.5) * 25;
+        particlePositions[i*3+2] = (Math.random()-0.5) * 40;
+        const m = Math.random();
+        const c = cg.clone().lerp(cc, m);
+        colors[i*3] = c.r; colors[i*3+1] = c.g; colors[i*3+2] = c.b;
+      }
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(particlePositions, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+      particles = new THREE.Points(geo, new THREE.PointsMaterial({
+        size: 0.05,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.5,
+        sizeAttenuation: true
+      }));
+      scene.add(particles);
+    }
+    createParticles();
+
+    /* ==========================================================
+       القلب ثلاثي الأبعاد
+       ========================================================== */
+    let heartGroup, heartParticles;
+
+    function heartSurface(u, v) {
+      const su = Math.sin(u), cu = Math.cos(u), sv = Math.sin(v);
+      return new THREE.Vector3(
+        16 * su * su * su * 0.07,
+        (13 * cu - 5 * Math.cos(2*u) - 2 * Math.cos(3*u) - Math.cos(4*u)) * 0.07,
+        8 * sv * 0.07
+      );
+    }
+
+    function createHeart() {
+      heartGroup = new THREE.Group();
+
+      /* سحابة الجسيمات */
+      const cnt = 3500;
+      const geo = new THREE.BufferGeometry();
+      const pos = new Float32Array(cnt * 3);
+      const col = new Float32Array(cnt * 3);
+      const cg = new THREE.Color(0x00ff88);
+      const cc = new THREE.Color(0x00e5ff);
+      const cp = new THREE.Color(0xff0066);
+
+      for (let i = 0; i < cnt; i++) {
+        const u = Math.random() * Math.PI * 2;
+        const v = (Math.random()-0.5) * Math.PI;
+        const p = heartSurface(u, v);
+        p.x += (Math.random()-0.5) * 0.1;
+        p.y += (Math.random()-0.5) * 0.1;
+        p.z += (Math.random()-0.5) * 0.1;
+        pos[i*3] = p.x; pos[i*3+1] = p.y; pos[i*3+2] = p.z;
+
+        const m = Math.random();
+        let c;
+        if (m < 0.7) c = cg.clone().lerp(cc, m / 0.7);
+        else c = cc.clone().lerp(cp, (m - 0.7) / 0.3);
+        col[i*3] = c.r; col[i*3+1] = c.g; col[i*3+2] = c.b;
+      }
+
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+
+      heartParticles = new THREE.Points(geo, new THREE.PointsMaterial({
+        size: 0.05,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.9,
+        sizeAttenuation: true
+      }));
+      heartGroup.add(heartParticles);
+
+      /* إطار سلكي */
+      const wv = [];
+      for (let i = 0; i <= 60; i++) {
+        const u = (i/60)*Math.PI*2;
+        for (let j = 0; j <= 20; j++) {
+          const v = ((j/20)-0.5)*Math.PI;
+          const p1 = heartSurface(u, v);
+          if (j < 20) { const p2 = heartSurface(u, (((j+1)/20)-0.5)*Math.PI); wv.push(p1.x,p1.y,p1.z,p2.x,p2.y,p2.z); }
+          if (i < 60) { const p2 = heartSurface(((i+1)/60)*Math.PI*2, v); wv.push(p1.x,p1.y,p1.z,p2.x,p2.y,p2.z); }
+        }
+      }
+      const wg = new THREE.BufferGeometry();
+      wg.setAttribute('position', new THREE.Float32BufferAttribute(wv, 3));
+      heartGroup.add(new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.07 })));
+
+      heartGroup.position.set(0, 0.5, 0);
+      scene.add(heartGroup);
+    }
+    createHeart();
+
+    /* ==========================================================
+       موجة ECG
+       ========================================================== */
+    let ecgLine, ecgGlowLine;
+    const ECG_PTS = 300, ECG_LEN = 16;
+
+    function ecgWave(t) {
+      let v = 0;
+      v += 0.15 * Math.exp(-Math.pow((t-0.14)/0.03, 2));
+      v -= 0.12 * Math.exp(-Math.pow((t-0.22)/0.012, 2));
+      v += 1.0  * Math.exp(-Math.pow((t-0.25)/0.015, 2));
+      v -= 0.25 * Math.exp(-Math.pow((t-0.28)/0.012, 2));
+      v += 0.25 * Math.exp(-Math.pow((t-0.42)/0.04, 2));
+      v += 0.04 * Math.exp(-Math.pow((t-0.52)/0.025, 2));
+      return v;
+    }
+
+    function createECGLine() {
+      const p = new Float32Array(ECG_PTS * 3);
+      const g1 = new THREE.BufferGeometry();
+      g1.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+      ecgLine = new THREE.Line(g1, new THREE.LineBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.95 }));
+      ecgLine.position.set(0, -1.8, 2);
+      scene.add(ecgLine);
+
+      const g2 = new THREE.BufferGeometry();
+      g2.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(p), 3));
+      ecgGlowLine = new THREE.Line(g2, new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.3 }));
+      ecgGlowLine.position.set(0, -1.78, 2.01);
+      scene.add(ecgGlowLine);
+    }
+    createECGLine();
+
+    let ecgPhase = 0;
+    function updateECG(time) {
+      ecgPhase = time * 0.3;
+      const a1 = ecgLine.geometry.attributes.position.array;
+      const a2 = ecgGlowLine.geometry.attributes.position.array;
+      for (let i = 0; i < ECG_PTS; i++) {
+        const f = i / (ECG_PTS-1);
+        const x = (f-0.5) * ECG_LEN;
+        const t = ((f * 2.5 + ecgPhase) % 1 + 1) % 1;
+        const y = ecgWave(t) * 1.2;
+        a1[i*3]=x; a1[i*3+1]=y; a1[i*3+2]=0;
+        a2[i*3]=x; a2[i*3+1]=y+0.02; a2[i*3+2]=0;
+      }
+      ecgLine.geometry.attributes.position.needsUpdate = true;
+      ecgGlowLine.geometry.attributes.position.needsUpdate = true;
+    }
+
+    /* ==========================================================
+       تحريك القلب — أكثر حيوية
+       ========================================================== */
+    function animateHeart(time) {
+      if (!heartGroup) return;
+      const bc = time * 1.2;
+      const ph = bc % 1;
+      let s;
+      if (ph < 0.08) s = 1 + 0.14 * Math.sin(ph / 0.08 * Math.PI);
+      else if (ph < 0.2) s = 1 + 0.14 * Math.sin(((ph-0.08)/0.12)*Math.PI) * (1-(ph-0.08)/0.12);
+      else s = 1;
+
+      heartGroup.scale.set(s, s, s);
+      heartGroup.rotation.y = time * 0.2;
+      heartGroup.rotation.x = Math.sin(time * 0.1) * 0.08;
+      heartGroup.rotation.z = Math.sin(time * 0.07) * 0.03;
+
+      /* نبض الجسيمات — تغيير حجمها */
+      if (heartParticles) {
+        heartParticles.material.size = 0.045 + (s - 1) * 0.15;
+        heartParticles.material.opacity = 0.85 + (s - 1) * 1.0;
+      }
+
+      pointLight.intensity = 1.5 + (s - 1) * 12;
+      pointLight3.intensity = 0.3 + (s - 1) * 3;
+    }
+
+    /* تحريك الجسيمات — حركة عضوية */
+    function animateParticles(time) {
+      if (!particles) return;
+      const pos = particles.geometry.attributes.position.array;
+      for (let i = 0; i < pos.length; i += 3) {
+        pos[i+1] += Math.sin(time * 0.5 + i) * 0.001;
+      }
+      particles.geometry.attributes.position.needsUpdate = true;
+      particles.rotation.y = time * 0.015;
+    }
+
+    /* ==========================================================
+       حلقة الرسم المتحرك
+       ========================================================== */
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+      animateHeart(t);
+      updateECG(t);
+      animateParticles(t);
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    /* ==========================================================
+       التنقل بين الشرائح
+       ========================================================== */
+    function goToSlide(index) {
+      if (isTransitioning || index < 0 || index >= TOTAL_SLIDES) return;
+      isTransitioning = true;
+
+      const prev = currentSlide;
+      currentSlide = index;
+
+      btnPrev.disabled = currentSlide === 0;
+      btnNext.disabled = currentSlide === TOTAL_SLIDES - 1;
+
+      slideIndicator.textContent =
+        String(currentSlide+1).padStart(2,'0') + ' / ' + String(TOTAL_SLIDES).padStart(2,'0');
+      progressFill.style.width = ((currentSlide+1) / TOTAL_SLIDES * 100) + '%';
+
+      const oldEl = document.getElementById('slide-' + prev);
+      const newEl = document.getElementById('slide-' + currentSlide);
+
+      gsap.to(oldEl, {
+        opacity: 0, y: -25, scale: 0.96,
+        duration: 0.35, ease: 'power2.in',
+        onComplete: () => {
+          oldEl.classList.remove('active');
+          oldEl.style.transform = 'translateY(30px) scale(0.98)';
+        }
+      });
+
+      setTimeout(() => {
+        newEl.classList.add('active');
+        gsap.fromTo(newEl,
+          { opacity: 0, y: 35, scale: 0.96 },
+          { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: 'power2.out' }
+        );
+      }, 300);
+
+      const p = cameraPresets[currentSlide];
+      gsap.to(camera.position, {
+        x: p.x, y: p.y, z: p.z,
+        duration: 1.5,
+        ease: 'power3.inOut',
+        onUpdate: () => camera.lookAt(p.lx, p.ly, p.lz),
+        onComplete: () => { isTransitioning = false; }
+      });
+    }
+
+    btnNext.addEventListener('click', () => goToSlide(currentSlide + 1));
+    btnPrev.addEventListener('click', () => goToSlide(currentSlide - 1));
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === ' ') { e.preventDefault(); goToSlide(currentSlide + 1); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); goToSlide(currentSlide - 1); }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    /* دخول أولي */
+    gsap.fromTo(camera.position, { z: 22, y: 6 }, { z: 8, y: 1, duration: 2.8, ease: 'power3.out' });
+    const first = document.getElementById('slide-0');
+    gsap.fromTo(first, { opacity: 0, y: 50, scale: 0.95 }, { opacity: 1, y: 0, scale: 1, duration: 1.1, delay: 1, ease: 'back.out(1.2)' });
+
+  })();
+  </script>
+</body>
+</html>
